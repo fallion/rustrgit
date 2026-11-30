@@ -22,6 +22,7 @@ pub(crate) fn show(
                 .filter(|branch| branch.kind == BranchKind::Local)
                 .collect();
             egui::CollapsingHeader::new(section_title("Branches", locals.len()))
+                .id_salt("sidebar-branches")
                 .default_open(true)
                 .show(ui, |ui| {
                     if locals.is_empty() {
@@ -46,6 +47,7 @@ pub(crate) fn show(
             }
             let remote_count: usize = remotes.values().map(Vec::len).sum();
             egui::CollapsingHeader::new(section_title("Remotes", remote_count))
+                .id_salt("sidebar-remotes")
                 .default_open(true)
                 .show(ui, |ui| {
                     if remotes.is_empty() {
@@ -65,6 +67,7 @@ pub(crate) fn show(
                 });
 
             egui::CollapsingHeader::new(section_title("Tags", snapshot.tags.len()))
+                .id_salt("sidebar-tags")
                 .default_open(true)
                 .show(ui, |ui| {
                     if snapshot.tags.is_empty() {
