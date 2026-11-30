@@ -224,9 +224,12 @@ fn fonts() -> FontDefinitions {
         .get_mut(&FontFamily::Monospace)
         .expect("monospace family")
         .insert(0, "JetBrainsMono".to_owned());
-    fonts.families.insert(
-        FontFamily::Name("semibold".into()),
-        vec!["InterSemi".to_owned(), "Inter".to_owned()],
-    );
+    let mut semibold = vec!["InterSemi".to_owned()];
+    if let Some(proportional) = fonts.families.get(&FontFamily::Proportional) {
+        semibold.extend(proportional.iter().cloned());
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name("semibold".into()), semibold);
     fonts
 }

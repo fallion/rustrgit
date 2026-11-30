@@ -134,7 +134,7 @@ impl RustrgitApp {
         self.path_input = shown;
     }
 
-    fn browse(&mut self) {
+    fn browse(&mut self, ctx: &egui::Context) {
         let mut dialog = rfd::FileDialog::new().set_title("Open repository");
         if let Some(start) = self
             .snapshot
@@ -144,12 +144,13 @@ impl RustrgitApp {
             dialog = dialog.set_directory(start);
         }
         if let Some(path) = dialog.pick_folder() {
-            self.queue_open(path.display().to_string());
+            self.queue_open(ctx, path.display().to_string());
         }
     }
 
-    fn queue_open(&mut self, path: String) {
+    fn queue_open(&mut self, ctx: &egui::Context, path: String) {
         self.open_request = Some(OpenRequest::Queued(path));
+        ctx.request_repaint();
     }
 
     fn sync_files(&mut self) {
@@ -197,10 +198,14 @@ impl RustrgitApp {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Open repository…").clicked() {
-                    self.browse();
+                    self.browse(ui.ctx());
                 }
                 if self.snapshot.is_some() {
-                    self.limit_picker(ui);
+                    // The outer layout is right-to-left. Keep the label on the
+                    // left of its dropdown by nesting a left-to-right row.
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        self.limit_picker(ui);
+                    });
                     if ui.button("Refresh").clicked() {
                         self.reload();
                     }
@@ -262,8 +267,8 @@ impl RustrgitApp {
                 &mut self.path_input,
                 &self.recent,
             ) {
-                WelcomeAction::Pick => self.browse(),
-                WelcomeAction::Open(path) => self.queue_open(path),
+                WelcomeAction::Pick => self.browse(ui.ctx()),
+                WelcomeAction::Open(path) => self.queue_open(ui.ctx(), path),
                 WelcomeAction::None => {}
             }
             return;

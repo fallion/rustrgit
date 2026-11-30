@@ -217,10 +217,14 @@ fn initials(name: &str) -> String {
 fn pill(ui: &mut Ui, decoration: &Decoration, lane: Color32) {
     let (fill, text) = match decoration.kind {
         DecorationKind::LocalBranch | DecorationKind::Head => (lane.gamma_multiply(0.18), lane),
-        DecorationKind::RemoteBranch => (
-            Color32::from_rgb(48, 72, 110).gamma_multiply(0.55),
-            lane_color(0),
-        ),
+        DecorationKind::RemoteBranch => {
+            let text = if ui.visuals().dark_mode {
+                Color32::from_rgb(166, 204, 245)
+            } else {
+                Color32::from_rgb(24, 72, 138)
+            };
+            (text.gamma_multiply(0.16), text)
+        }
         DecorationKind::Tag => (
             palette(ui).warning.gamma_multiply(0.18),
             palette(ui).warning,
