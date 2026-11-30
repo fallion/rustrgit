@@ -1,68 +1,232 @@
-//! Dark palette tuned for a dense history graph.
+//! Light and dark palettes, spacing, and bundled fonts.
+//!
+//! Inter (UI) and JetBrains Mono (hashes and paths) are both under the SIL
+//! Open Font License. The license texts sit next to the files in `fonts/`.
 
-use egui::{Color32, Stroke, Visuals};
+use std::sync::Arc;
 
-pub const ACCENT: Color32 = Color32::from_rgb(61, 214, 140);
-pub const TEXT: Color32 = Color32::from_rgb(230, 234, 242);
-pub const MUTED: Color32 = Color32::from_rgb(148, 156, 173);
-pub const ROW_SELECT: Color32 = Color32::from_rgb(36, 52, 82);
-pub const ROW_HOVER: Color32 = Color32::from_rgb(30, 36, 50);
-pub const LINE: Color32 = Color32::from_rgb(40, 46, 60);
-pub const DANGER: Color32 = Color32::from_rgb(255, 122, 144);
-pub const WARNING: Color32 = Color32::from_rgb(245, 193, 108);
+use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, Visuals};
+
+pub const SPACE_XS: f32 = 4.0;
+pub const SPACE_SM: f32 = 8.0;
+pub const SPACE_MD: f32 = 12.0;
+pub const SPACE_LG: f32 = 16.0;
+pub const SPACE_XL: f32 = 24.0;
 
 const LANES: [Color32; 8] = [
-    Color32::from_rgb(108, 182, 255),
-    Color32::from_rgb(61, 214, 140),
-    Color32::from_rgb(245, 193, 108),
-    Color32::from_rgb(224, 124, 255),
-    Color32::from_rgb(255, 122, 144),
-    Color32::from_rgb(126, 224, 214),
-    Color32::from_rgb(255, 159, 90),
-    Color32::from_rgb(200, 208, 220),
+    Color32::from_rgb(91, 156, 245),
+    Color32::from_rgb(46, 184, 122),
+    Color32::from_rgb(214, 154, 54),
+    Color32::from_rgb(176, 112, 224),
+    Color32::from_rgb(224, 96, 122),
+    Color32::from_rgb(64, 176, 176),
+    Color32::from_rgb(224, 128, 64),
+    Color32::from_rgb(120, 140, 168),
 ];
+
+/// Colors that change with the active theme.
+pub struct Palette {
+    pub accent: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub row_select: Color32,
+    pub row_hover: Color32,
+    pub line: Color32,
+    pub danger: Color32,
+    pub warning: Color32,
+}
+
+pub fn palette(ui: &egui::Ui) -> Palette {
+    if ui.visuals().dark_mode {
+        Palette {
+            accent: Color32::from_rgb(72, 201, 138),
+            text: Color32::from_rgb(232, 236, 244),
+            muted: Color32::from_rgb(154, 164, 180),
+            row_select: Color32::from_rgb(38, 58, 92),
+            row_hover: Color32::from_rgb(32, 40, 56),
+            line: Color32::from_rgb(46, 54, 70),
+            danger: Color32::from_rgb(240, 112, 132),
+            warning: Color32::from_rgb(232, 184, 96),
+        }
+    } else {
+        Palette {
+            accent: Color32::from_rgb(15, 122, 82),
+            text: Color32::from_rgb(28, 36, 48),
+            muted: Color32::from_rgb(92, 104, 122),
+            row_select: Color32::from_rgb(214, 228, 248),
+            row_hover: Color32::from_rgb(236, 240, 246),
+            line: Color32::from_rgb(226, 230, 236),
+            danger: Color32::from_rgb(176, 42, 64),
+            warning: Color32::from_rgb(148, 92, 16),
+        }
+    }
+}
 
 pub fn lane_color(index: u8) -> Color32 {
     LANES[usize::from(index) % LANES.len()]
 }
 
-pub fn apply(ctx: &egui::Context) {
-    ctx.set_theme(egui::ThemePreference::Dark);
-    let mut visuals = Visuals::dark();
-    visuals.window_fill = Color32::from_rgb(27, 31, 42);
-    visuals.panel_fill = Color32::from_rgb(22, 26, 36);
-    visuals.extreme_bg_color = Color32::from_rgb(16, 19, 28);
-    visuals.faint_bg_color = Color32::from_rgb(34, 39, 52);
-    visuals.code_bg_color = Color32::from_rgb(16, 19, 28);
-    visuals.override_text_color = Some(TEXT);
-    visuals.hyperlink_color = lane_color(0);
-    visuals.selection.bg_fill = Color32::from_rgb(42, 74, 120);
-    visuals.selection.stroke = Stroke::new(1.0, lane_color(0));
-    visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(22, 26, 36);
-    visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(197, 203, 214);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(36, 42, 58);
-    visuals.widgets.inactive.fg_stroke.color = TEXT;
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(46, 54, 74);
-    visuals.widgets.hovered.fg_stroke.color = Color32::WHITE;
-    visuals.widgets.active.bg_fill = Color32::from_rgb(54, 72, 104);
-    visuals.widgets.active.fg_stroke.color = Color32::WHITE;
-    ctx.set_visuals_of(egui::Theme::Dark, visuals);
-
-    ctx.all_styles_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0, 4.0);
-        style.spacing.button_padding = egui::vec2(10.0, 4.0);
-        style.spacing.indent = 12.0;
-    });
+pub fn author_color(name: &str) -> Color32 {
+    let mut hash = 2_166_136_261u32;
+    for byte in name.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    lane_color((hash % LANES.len() as u32) as u8)
 }
 
-pub fn kind_color(kind: rustrgit_core::ChangeKind) -> Color32 {
+pub fn kind_color(ui: &egui::Ui, kind: rustrgit_core::ChangeKind) -> Color32 {
     use rustrgit_core::ChangeKind;
+    let colors = palette(ui);
     match kind {
-        ChangeKind::Added => ACCENT,
-        ChangeKind::Modified => WARNING,
-        ChangeKind::Deleted | ChangeKind::Conflicted => DANGER,
+        ChangeKind::Added => colors.accent,
+        ChangeKind::Modified => colors.warning,
+        ChangeKind::Deleted | ChangeKind::Conflicted => colors.danger,
         ChangeKind::Renamed | ChangeKind::Copied => lane_color(0),
         ChangeKind::Typechange => lane_color(3),
-        ChangeKind::Untracked => MUTED,
+        ChangeKind::Untracked => colors.muted,
     }
+}
+
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+/// Install both themes and the bundled fonts. Follows the OS appearance.
+pub fn apply(ctx: &egui::Context) {
+    ctx.set_theme(egui::ThemePreference::System);
+    ctx.set_visuals_of(egui::Theme::Dark, visuals(true));
+    ctx.set_visuals_of(egui::Theme::Light, visuals(false));
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = egui::vec2(SPACE_SM, SPACE_XS);
+        style.spacing.button_padding = egui::vec2(SPACE_MD, SPACE_XS);
+        style.spacing.indent = SPACE_MD;
+        style.spacing.window_margin = egui::Margin::same(SPACE_SM as i8);
+        style.interaction.selectable_labels = false;
+    });
+    ctx.set_fonts(fonts());
+}
+
+fn visuals(dark: bool) -> Visuals {
+    let mut visuals = if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
+    let colors = if dark {
+        palette_of(true)
+    } else {
+        palette_of(false)
+    };
+    visuals.window_fill = if dark {
+        Color32::from_rgb(22, 26, 34)
+    } else {
+        Color32::from_rgb(244, 246, 249)
+    };
+    visuals.panel_fill = if dark {
+        Color32::from_rgb(18, 21, 28)
+    } else {
+        Color32::WHITE
+    };
+    visuals.extreme_bg_color = if dark {
+        Color32::from_rgb(14, 16, 22)
+    } else {
+        Color32::from_rgb(236, 239, 244)
+    };
+    visuals.faint_bg_color = colors.row_hover;
+    visuals.code_bg_color = visuals.extreme_bg_color;
+    visuals.override_text_color = Some(colors.text);
+    visuals.hyperlink_color = lane_color(0);
+    visuals.selection.bg_fill = colors.row_select;
+    visuals.selection.stroke = Stroke::new(1.0, colors.accent);
+    visuals.window_corner_radius = CornerRadius::same(8);
+    visuals.menu_corner_radius = CornerRadius::same(8);
+    for widget in [
+        &mut visuals.widgets.noninteractive,
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        widget.corner_radius = CornerRadius::same(6);
+    }
+    visuals.widgets.noninteractive.fg_stroke.color = colors.muted;
+    visuals.widgets.inactive.fg_stroke.color = colors.text;
+    visuals.widgets.hovered.fg_stroke.color = colors.text;
+    visuals.widgets.active.fg_stroke.color = colors.text;
+    visuals.widgets.inactive.bg_fill = if dark {
+        Color32::from_rgb(36, 42, 56)
+    } else {
+        Color32::from_rgb(232, 236, 242)
+    };
+    visuals.widgets.hovered.bg_fill = if dark {
+        Color32::from_rgb(48, 56, 74)
+    } else {
+        Color32::from_rgb(220, 228, 240)
+    };
+    visuals.widgets.active.bg_fill = colors.row_select;
+    visuals
+}
+
+fn palette_of(dark: bool) -> Palette {
+    if dark {
+        Palette {
+            accent: Color32::from_rgb(72, 201, 138),
+            text: Color32::from_rgb(232, 236, 244),
+            muted: Color32::from_rgb(154, 164, 180),
+            row_select: Color32::from_rgb(38, 58, 92),
+            row_hover: Color32::from_rgb(32, 40, 56),
+            line: Color32::from_rgb(46, 54, 70),
+            danger: Color32::from_rgb(240, 112, 132),
+            warning: Color32::from_rgb(232, 184, 96),
+        }
+    } else {
+        Palette {
+            accent: Color32::from_rgb(15, 122, 82),
+            text: Color32::from_rgb(28, 36, 48),
+            muted: Color32::from_rgb(92, 104, 122),
+            row_select: Color32::from_rgb(214, 228, 248),
+            row_hover: Color32::from_rgb(236, 240, 246),
+            line: Color32::from_rgb(226, 230, 236),
+            danger: Color32::from_rgb(176, 42, 64),
+            warning: Color32::from_rgb(148, 92, 16),
+        }
+    }
+}
+
+fn fonts() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "Inter".to_owned(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../fonts/Inter-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "InterSemi".to_owned(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../fonts/Inter-SemiBold.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "JetBrainsMono".to_owned(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../fonts/JetBrainsMono-Regular.ttf"
+        ))),
+    );
+    fonts
+        .families
+        .get_mut(&FontFamily::Proportional)
+        .expect("proportional family")
+        .insert(0, "Inter".to_owned());
+    fonts
+        .families
+        .get_mut(&FontFamily::Monospace)
+        .expect("monospace family")
+        .insert(0, "JetBrainsMono".to_owned());
+    fonts.families.insert(
+        FontFamily::Name("semibold".into()),
+        vec!["InterSemi".to_owned(), "Inter".to_owned()],
+    );
+    fonts
 }

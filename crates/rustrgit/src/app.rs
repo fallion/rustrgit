@@ -7,17 +7,25 @@ use std::sync::Arc;
 use eframe::egui::{self, RichText, Ui};
 use rustrgit_core::{FileList, HeadKind, Repo, Snapshot};
 
-use crate::theme::{self, MUTED};
-use crate::ui;
+use crate::theme::{self, palette};
+use crate::ui::{self, WelcomeAction};
 
 const HISTORY_LIMITS: [usize; 5] = [200, 500, 1000, 2000, 5000];
 const DEFAULT_HISTORY_LIMIT: usize = 1000;
+const RECENT_KEY: &str = "recent_repositories";
+const MAX_RECENT: usize = 8;
 
 pub(crate) struct FileState {
     pub commit_id: String,
     pub files: Vec<rustrgit_core::PathChange>,
     pub truncated: bool,
     pub error: Option<String>,
+}
+
+enum OpenRequest {
+    /// Show “Opening…” before the blocking read.
+    Queued(String),
+    Loading(String),
 }
 
 pub(crate) struct RustrgitApp {
@@ -29,6 +37,8 @@ pub(crate) struct RustrgitApp {
     selected: Option<String>,
     scroll_to: Option<String>,
     files: Option<FileState>,
+    recent: Vec<String>,
+    open_request: Option<OpenRequest>,
 }
 
 impl RustrgitApp {
@@ -43,6 +53,8 @@ impl RustrgitApp {
             selected: None,
             scroll_to: None,
             files: None,
+            recent: load_recent(cc.storage),
+            open_request: None,
         };
         // A path argument is a shortcut. With no argument the window stays on
         // the welcome screen, even when the current directory is a repository,
@@ -80,6 +92,7 @@ impl RustrgitApp {
                 let selected = initial_selection(&snapshot);
                 self.scroll_to = selected.clone();
                 self.selected = selected;
+                remember_recent(&mut self.recent, &self.path_input);
                 self.snapshot = Some(Arc::new(snapshot));
                 self.repo = Some(repo);
                 self.error = None;
@@ -131,8 +144,12 @@ impl RustrgitApp {
             dialog = dialog.set_directory(start);
         }
         if let Some(path) = dialog.pick_folder() {
-            self.open_input(&path.display().to_string());
+            self.queue_open(path.display().to_string());
         }
+    }
+
+    fn queue_open(&mut self, path: String) {
+        self.open_request = Some(OpenRequest::Queued(path));
     }
 
     fn sync_files(&mut self) {
@@ -162,38 +179,38 @@ impl RustrgitApp {
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
+        let colors = palette(ui);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("rustrgit").strong().color(theme::ACCENT));
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.path_input)
-                    .desired_width(360.0)
-                    .hint_text("Path to a Git repository"),
+            ui.label(
+                RichText::new("rustrgit")
+                    .font(theme::semibold(15.0))
+                    .color(colors.accent),
             );
-            let submit =
-                response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            let open = ui.button("Open").clicked() || submit;
-            let browse = ui.button("Open repository…").clicked();
-            let refresh = ui.button("Refresh").clicked();
-            self.limit_picker(ui);
-            if open {
-                let path = self.path_input.clone();
-                self.open_input(&path);
-            }
-            if browse {
-                self.browse();
-            }
-            if refresh {
-                self.reload();
-            }
             if let Some(snapshot) = &self.snapshot {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(head_label(snapshot));
-                });
+                ui.separator();
+                ui.label(
+                    RichText::new(repo_name(snapshot))
+                        .font(theme::semibold(14.0))
+                        .color(colors.text),
+                );
+                branch_pill(ui, &head_label(snapshot), colors.accent);
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Open repository…").clicked() {
+                    self.browse();
+                }
+                if self.snapshot.is_some() {
+                    self.limit_picker(ui);
+                    if ui.button("Refresh").clicked() {
+                        self.reload();
+                    }
+                }
+            });
         });
+        let colors = palette(ui);
         if self.snapshot.is_some() {
             if let Some(error) = &self.error {
-                ui.colored_label(theme::DANGER, error);
+                ui.colored_label(colors.danger, error);
             }
         }
         if let Some(label) = self
@@ -201,12 +218,12 @@ impl RustrgitApp {
             .as_ref()
             .and_then(|snapshot| snapshot.operation.label())
         {
-            ui.colored_label(theme::WARNING, label);
+            ui.colored_label(colors.warning, label);
         }
     }
 
     fn limit_picker(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("History").color(MUTED));
+        ui.label(RichText::new("History").color(palette(ui).muted));
         let mut limit = self.history_limit;
         let changed = egui::ComboBox::from_id_salt("history-limit")
             .selected_text(limit.to_string())
@@ -228,9 +245,26 @@ impl RustrgitApp {
     }
 
     fn draw_center(&mut self, ui: &mut Ui) {
+        if let Some(OpenRequest::Loading(path)) = &self.open_request {
+            let label = format!("Opening {path}…");
+            ui.add_space(theme::SPACE_XL);
+            ui.vertical_centered(|ui| {
+                ui.spinner();
+                ui.add_space(theme::SPACE_SM);
+                ui.label(RichText::new(label).color(palette(ui).muted));
+            });
+            return;
+        }
         let Some(snapshot) = self.snapshot.clone() else {
-            if ui::welcome(ui, self.error.as_deref()) {
-                self.browse();
+            match ui::welcome(
+                ui,
+                self.error.as_deref(),
+                &mut self.path_input,
+                &self.recent,
+            ) {
+                WelcomeAction::Pick => self.browse(),
+                WelcomeAction::Open(path) => self.queue_open(path),
+                WelcomeAction::None => {}
             }
             return;
         };
@@ -244,14 +278,26 @@ impl RustrgitApp {
 }
 
 impl eframe::App for RustrgitApp {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(RECENT_KEY, self.recent.join("\n"));
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|input| input.key_pressed(egui::Key::F5)) {
             self.reload();
         }
+        self.keyboard(ctx);
+        match self.open_request.take() {
+            Some(OpenRequest::Queued(path)) => {
+                self.open_request = Some(OpenRequest::Loading(path));
+                ctx.request_repaint();
+            }
+            Some(OpenRequest::Loading(path)) => self.open_input(&path),
+            None => {}
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        theme::apply(ui.ctx());
         let title = self
             .snapshot
             .as_ref()
@@ -268,12 +314,9 @@ impl eframe::App for RustrgitApp {
                 .default_size(230.0)
                 .min_size(160.0)
                 .show(ui, |ui| {
-                    ui::show_sidebar(
-                        ui,
-                        self.snapshot.as_deref(),
-                        &mut self.selected,
-                        &mut self.scroll_to,
-                    );
+                    if let Some(snapshot) = &self.snapshot {
+                        ui::show_sidebar(ui, snapshot, &mut self.selected, &mut self.scroll_to);
+                    }
                 });
         }
         if self.snapshot.is_some() {
@@ -292,17 +335,77 @@ impl eframe::App for RustrgitApp {
                     }
                 });
         }
-        if self.snapshot.is_some() {
-            egui::Panel::bottom("status")
-                .resizable(true)
-                .default_size(190.0)
-                .min_size(96.0)
-                .show(ui, |ui| {
-                    ui::show_status(ui, self.snapshot.as_ref().map(|snapshot| &snapshot.status));
-                });
-        }
         egui::CentralPanel::default().show(ui, |ui| self.draw_center(ui));
     }
+}
+
+impl RustrgitApp {
+    fn keyboard(&mut self, ctx: &egui::Context) {
+        let typing = ctx.memory(|memory| memory.focused().is_some());
+        if typing || self.snapshot.is_none() {
+            return;
+        }
+        let down = ctx.input(|input| {
+            input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::J)
+        });
+        let up = ctx.input(|input| {
+            input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::K)
+        });
+        if down {
+            self.move_selection(1);
+        } else if up {
+            self.move_selection(-1);
+        }
+    }
+
+    fn move_selection(&mut self, delta: isize) {
+        let Some(history) = self.snapshot.as_ref().map(|snapshot| &snapshot.history) else {
+            return;
+        };
+        if history.commits.is_empty() {
+            return;
+        }
+        let current = self
+            .selected
+            .as_ref()
+            .and_then(|id| history.commits.iter().position(|commit| &commit.id == id))
+            .unwrap_or(0);
+        let last = history.commits.len() as isize - 1;
+        let next = (current as isize + delta).clamp(0, last) as usize;
+        let id = history.commits[next].id.clone();
+        self.selected = Some(id.clone());
+        self.scroll_to = Some(id);
+    }
+}
+
+fn branch_pill(ui: &mut Ui, label: &str, color: egui::Color32) {
+    egui::Frame::NONE
+        .fill(color.gamma_multiply(0.18))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.label(RichText::new(label).size(12.0).color(color).strong());
+        });
+}
+
+fn load_recent(storage: Option<&dyn eframe::Storage>) -> Vec<String> {
+    storage
+        .and_then(|storage| storage.get_string(RECENT_KEY))
+        .map(|raw| {
+            raw.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .take(MAX_RECENT)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn remember_recent(recent: &mut Vec<String>, path: &str) {
+    recent.retain(|entry| entry != path);
+    recent.insert(0, path.to_owned());
+    recent.truncate(MAX_RECENT);
 }
 
 fn displayed_repo_path(repo: &Repo) -> String {
