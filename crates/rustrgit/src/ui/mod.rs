@@ -14,7 +14,9 @@ use egui::{RichText, Ui};
 
 use crate::theme::{self, MUTED};
 
-pub(crate) fn welcome(ui: &mut Ui, error: Option<&str>) {
+/// Welcome screen. Returns whether **Open repository…** was clicked.
+pub(crate) fn welcome(ui: &mut Ui, error: Option<&str>) -> bool {
+    let mut open = false;
     ui.vertical_centered(|ui| {
         ui.add_space(72.0);
         ui.label(
@@ -31,9 +33,14 @@ pub(crate) fn welcome(ui: &mut Ui, error: Option<&str>) {
             .color(MUTED),
         );
         ui.label(RichText::new("This version does not change the repository.").color(MUTED));
+        ui.add_space(18.0);
+        open = ui
+            .add_sized([220.0, 32.0], egui::Button::new("Open repository…"))
+            .clicked();
         if let Some(error) = error {
             ui.add_space(16.0);
             ui.colored_label(theme::DANGER, error);
         }
     });
+    open
 }

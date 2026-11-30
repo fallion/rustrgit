@@ -65,8 +65,8 @@ Usage:
     rustrgit [PATH]
     rustrgit --help
 
-Open PATH as a Git repository. When PATH is omitted, rustrgit restores the last
-opened repository, or the current directory when it is inside a work tree.
+Open PATH as a Git repository. When PATH is omitted, the window starts empty
+and Open repository… asks for a folder.
 
 This version is read-only: commit history, branches, tags, and working tree status.
 "

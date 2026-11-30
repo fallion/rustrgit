@@ -10,7 +10,11 @@ This first version is **read-only**. It opens a local repository and shows:
 
 It does not stage, commit, merge, or talk to remotes yet. Those are the next milestones below.
 
-![rustrgit showing history, branches, and working tree status](docs/screenshot.png)
+![rustrgit welcome screen with Open repository](docs/screenshot.png)
+
+After a repository is open, the same window shows history, branches, and the working tree:
+
+![rustrgit showing history, branches, and working tree status](docs/history.png)
 
 ## Build and run
 
@@ -22,13 +26,20 @@ sudo apt-get install build-essential cmake pkg-config \
   libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
   libxkbcommon-dev libwayland-dev libssl-dev
 
-cargo run -p rustrgit
-cargo run -p rustrgit -- /path/to/repo
+cargo run
 ```
 
-`rustrgit --help` prints the same usage. With no path, the app restores the last repository it opened, or opens the current directory when that directory is inside a work tree.
+`rustrgit` is the default workspace member, so `cargo run` from this repository launches the window. It starts on a welcome screen. **Open repository…** (on that screen, and in the toolbar) opens the native folder picker. If the folder is not a Git repository, the window says so and keeps the previous view, or stays on the welcome screen when nothing is open yet.
 
-Refresh with the toolbar button or F5. The history limit (200–5000 commits) is in the toolbar. Select a commit to read its message and the paths it changed relative to its first parent. Select a branch or tag to jump to that commit.
+A path is an optional shortcut and skips the picker:
+
+```bash
+cargo run -- /path/to/repo
+```
+
+`rustrgit --help` prints the same usage. You can also type a path in the toolbar and press Enter.
+
+Refresh with the toolbar button or F5. The history limit (200–5000 commits) is in the toolbar. Select a commit to read its message and the paths it changed relative to its first parent. Select a branch or tag to jump to that commit. **Open repository…** switches to another folder while the app is running.
 
 ```bash
 cargo test --workspace
@@ -73,11 +84,15 @@ egui will not look like AppKit or WinUI. GitKraken does not either. The harder f
 
 ## Screenshot
 
-`docs/screenshot.png` is a real window. To refresh it, compile the optional glow screenshot hook and point it at a repository:
+`docs/screenshot.png` is the welcome screen from a launch with no path. `docs/history.png` is the same window after a repository is open. To refresh either shot, compile the optional glow screenshot hook:
 
 ```bash
-cargo build -p rustrgit --features screenshot
+# Welcome screen (no path)
 EFRAME_SCREENSHOT_TO=docs/screenshot.png \
+  cargo run -p rustrgit --features screenshot
+
+# Repository view
+EFRAME_SCREENSHOT_TO=docs/history.png \
   cargo run -p rustrgit --features screenshot -- /path/to/repo
 ```
 

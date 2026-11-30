@@ -30,3 +30,23 @@ pub enum Error {
 
 /// Result alias for this crate.
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// Sentence for the window. A missing path and a normal folder get
+    /// different wording so the folder picker can say what went wrong.
+    #[must_use]
+    pub fn explain(&self) -> String {
+        match self {
+            Self::Open { path, source } => {
+                if !path.exists() {
+                    format!("{} does not exist.", path.display())
+                } else if source.code() == git2::ErrorCode::NotFound {
+                    format!("{} is not a Git repository.", path.display())
+                } else {
+                    self.to_string()
+                }
+            }
+            _ => self.to_string(),
+        }
+    }
+}

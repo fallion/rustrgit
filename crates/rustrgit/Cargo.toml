@@ -1,5 +1,6 @@
 [package]
 name = "rustrgit"
+default-run = "rustrgit"
 description = "Read-only desktop Git client: history graph, branches, tags, and working tree status."
 version.workspace = true
 edition.workspace = true

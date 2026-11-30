@@ -34,9 +34,6 @@ pub(crate) struct RustrgitApp {
 impl RustrgitApp {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>, cli_path: Option<String>) -> Self {
         theme::apply(&cc.egui_ctx);
-        let persisted = cc
-            .storage
-            .and_then(|storage| storage.get_string("last_path"));
         let mut app = Self {
             path_input: String::new(),
             repo: None,
@@ -47,28 +44,26 @@ impl RustrgitApp {
             scroll_to: None,
             files: None,
         };
+        // A path argument is a shortcut. With no argument the window stays on
+        // the welcome screen, even when the current directory is a repository,
+        // so `cargo run` from this workspace does not open itself.
         if let Some(path) = cli_path {
             app.open_input(&path);
-        } else if let Some(path) = persisted {
-            app.open_input(&path);
-        } else if let Ok(cwd) = std::env::current_dir() {
-            if Repo::open(&cwd).is_ok() {
-                app.open_input(&cwd.display().to_string());
-            }
         }
         app
     }
 
     fn open_input(&mut self, input: &str) {
         if input.trim().is_empty() {
-            self.error = Some("Enter a path to a Git repository.".to_owned());
+            self.error = Some("Choose a folder that contains a Git repository.".to_owned());
             return;
         }
         let path = expand_path(input);
+        self.path_input = path.display().to_string();
         let repo = match Repo::open(&path) {
             Ok(repo) => repo,
             Err(err) => {
-                self.error = Some(err.to_string());
+                self.error = Some(err.explain());
                 return;
             }
         };
@@ -115,7 +110,7 @@ impl RustrgitApp {
     }
 
     fn browse(&mut self) {
-        let mut dialog = rfd::FileDialog::new().set_title("Open Git repository");
+        let mut dialog = rfd::FileDialog::new().set_title("Open repository");
         if let Some(start) = self
             .snapshot
             .as_ref()
@@ -165,7 +160,7 @@ impl RustrgitApp {
             let submit =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             let open = ui.button("Open").clicked() || submit;
-            let browse = ui.button("Browse…").clicked();
+            let browse = ui.button("Open repository…").clicked();
             let refresh = ui.button("Refresh").clicked();
             self.limit_picker(ui);
             if open {
@@ -184,8 +179,10 @@ impl RustrgitApp {
                 });
             }
         });
-        if let Some(error) = &self.error {
-            ui.colored_label(theme::DANGER, error);
+        if self.snapshot.is_some() {
+            if let Some(error) = &self.error {
+                ui.colored_label(theme::DANGER, error);
+            }
         }
         if let Some(label) = self
             .snapshot
@@ -220,7 +217,9 @@ impl RustrgitApp {
 
     fn draw_center(&mut self, ui: &mut Ui) {
         let Some(snapshot) = self.snapshot.clone() else {
-            ui::welcome(ui, self.error.as_deref());
+            if ui::welcome(ui, self.error.as_deref()) {
+                self.browse();
+            }
             return;
         };
         ui::show_history(
@@ -233,12 +232,6 @@ impl RustrgitApp {
 }
 
 impl eframe::App for RustrgitApp {
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        if !self.path_input.is_empty() {
-            storage.set_string("last_path", self.path_input.clone());
-        }
-    }
-
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|input| input.key_pressed(egui::Key::F5)) {
             self.reload();
@@ -257,18 +250,20 @@ impl eframe::App for RustrgitApp {
         self.sync_files();
 
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
-        egui::Panel::left("sidebar")
-            .resizable(true)
-            .default_size(230.0)
-            .min_size(160.0)
-            .show(ui, |ui| {
-                ui::show_sidebar(
-                    ui,
-                    self.snapshot.as_deref(),
-                    &mut self.selected,
-                    &mut self.scroll_to,
-                );
-            });
+        if self.snapshot.is_some() {
+            egui::Panel::left("sidebar")
+                .resizable(true)
+                .default_size(230.0)
+                .min_size(160.0)
+                .show(ui, |ui| {
+                    ui::show_sidebar(
+                        ui,
+                        self.snapshot.as_deref(),
+                        &mut self.selected,
+                        &mut self.scroll_to,
+                    );
+                });
+        }
         if self.snapshot.is_some() {
             egui::Panel::right("detail")
                 .resizable(true)
@@ -285,13 +280,15 @@ impl eframe::App for RustrgitApp {
                     }
                 });
         }
-        egui::Panel::bottom("status")
-            .resizable(true)
-            .default_size(190.0)
-            .min_size(96.0)
-            .show(ui, |ui| {
-                ui::show_status(ui, self.snapshot.as_ref().map(|snapshot| &snapshot.status));
-            });
+        if self.snapshot.is_some() {
+            egui::Panel::bottom("status")
+                .resizable(true)
+                .default_size(190.0)
+                .min_size(96.0)
+                .show(ui, |ui| {
+                    ui::show_status(ui, self.snapshot.as_ref().map(|snapshot| &snapshot.status));
+                });
+        }
         egui::CentralPanel::default().show(ui, |ui| self.draw_center(ui));
     }
 }

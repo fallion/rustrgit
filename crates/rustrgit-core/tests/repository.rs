@@ -117,8 +117,19 @@ fn missing_path_is_an_open_error() {
     let Err(err) = opened else {
         panic!("opening a missing path should fail");
     };
-    let message = err.to_string();
-    assert!(message.contains("could not open a repository"), "{message}");
+    let message = err.explain();
+    assert!(message.contains("does not exist"), "{message}");
+}
+
+#[test]
+fn plain_folder_is_not_a_repository() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let opened = Repo::open(dir.path());
+    let Err(err) = opened else {
+        panic!("a folder with no .git should fail");
+    };
+    let message = err.explain();
+    assert!(message.contains("is not a Git repository"), "{message}");
 }
 
 #[test]
