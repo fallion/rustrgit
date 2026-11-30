@@ -56,23 +56,25 @@ impl RustrgitApp {
     fn open_input(&mut self, input: &str) {
         if input.trim().is_empty() {
             self.error = Some("Choose a folder that contains a Git repository.".to_owned());
+            self.restore_open_path();
             return;
         }
         let path = expand_path(input);
-        self.path_input = path.display().to_string();
         let repo = match Repo::open(&path) {
             Ok(repo) => repo,
             Err(err) => {
                 self.error = Some(err.explain());
+                // Keep the toolbar path on the repository still on screen.
+                // The error text names the folder that was rejected.
+                if self.repo.is_some() {
+                    self.restore_open_path();
+                } else {
+                    self.path_input = path.display().to_string();
+                }
                 return;
             }
         };
-        let shown = repo
-            .workdir()
-            .unwrap_or_else(|| repo.git_dir())
-            .display()
-            .to_string();
-        self.path_input = shown;
+        self.path_input = displayed_repo_path(&repo);
         match repo.snapshot(self.history_limit) {
             Ok(snapshot) => {
                 let selected = initial_selection(&snapshot);
@@ -99,14 +101,24 @@ impl RustrgitApp {
             }
             return;
         };
+        let shown = displayed_repo_path(repo);
         match repo.snapshot(self.history_limit) {
             Ok(snapshot) => {
+                self.path_input = shown;
                 self.snapshot = Some(Arc::new(snapshot));
                 self.error = None;
                 self.files = None;
             }
             Err(err) => self.error = Some(err.to_string()),
         }
+    }
+
+    /// Point the toolbar path at the repository that is still open.
+    fn restore_open_path(&mut self) {
+        let Some(shown) = self.repo.as_ref().map(displayed_repo_path) else {
+            return;
+        };
+        self.path_input = shown;
     }
 
     fn browse(&mut self) {
@@ -291,6 +303,13 @@ impl eframe::App for RustrgitApp {
         }
         egui::CentralPanel::default().show(ui, |ui| self.draw_center(ui));
     }
+}
+
+fn displayed_repo_path(repo: &Repo) -> String {
+    repo.workdir()
+        .unwrap_or_else(|| repo.git_dir())
+        .display()
+        .to_string()
 }
 
 fn initial_selection(snapshot: &Snapshot) -> Option<String> {
