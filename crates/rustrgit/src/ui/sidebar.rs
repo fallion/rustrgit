@@ -1,96 +1,99 @@
-//! Branches and tags.
+//! Resizable branch, remote, and tag list.
 
 use std::collections::BTreeMap;
 
-use egui::{RichText, ScrollArea, Ui};
+use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 use rustrgit_core::{BranchInfo, BranchKind, Snapshot};
 
-use crate::theme::{self, MUTED};
+use crate::theme::palette;
 
 pub(crate) fn show(
     ui: &mut Ui,
-    snapshot: Option<&Snapshot>,
+    snapshot: &Snapshot,
     selected: &mut Option<String>,
     scroll_to: &mut Option<String>,
 ) {
-    let Some(snapshot) = snapshot else {
-        ui.label(
-            RichText::new("Branches and tags show up after a repository is opened.").color(MUTED),
-        );
-        return;
-    };
-
     ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            section(ui, "Branches");
             let locals: Vec<&BranchInfo> = snapshot
                 .branches
                 .iter()
                 .filter(|branch| branch.kind == BranchKind::Local)
                 .collect();
-            if locals.is_empty() {
-                ui.label(RichText::new("No local branches").small().color(MUTED));
-            }
-            for branch in locals {
-                branch_row(ui, branch, branch_label(branch), selected, scroll_to);
-            }
+            egui::CollapsingHeader::new(section_title("Branches", locals.len()))
+                .default_open(true)
+                .show(ui, |ui| {
+                    if locals.is_empty() {
+                        muted(ui, "No local branches");
+                    }
+                    for branch in locals {
+                        branch_row(ui, branch, branch.name.as_str(), selected, scroll_to);
+                    }
+                });
 
-            ui.add_space(10.0);
-            section(ui, "Remotes");
             let mut remotes: BTreeMap<&str, Vec<&BranchInfo>> = BTreeMap::new();
             for branch in snapshot
                 .branches
                 .iter()
                 .filter(|branch| branch.kind == BranchKind::Remote)
             {
-                let (remote, _) = split_remote(&branch.name);
+                let remote = branch
+                    .name
+                    .split_once('/')
+                    .map_or("remote", |(name, _)| name);
                 remotes.entry(remote).or_default().push(branch);
             }
-            if remotes.is_empty() {
-                ui.label(
-                    RichText::new("No remote-tracking branches")
-                        .small()
-                        .color(MUTED),
-                );
-            }
-            for (remote, branches) in remotes {
-                ui.collapsing(remote, |ui| {
-                    for branch in branches {
-                        let label = branch
-                            .name
-                            .split_once('/')
-                            .map_or(branch.name.as_str(), |(_, name)| name);
-                        branch_row(ui, branch, label, selected, scroll_to);
+            let remote_count: usize = remotes.values().map(Vec::len).sum();
+            egui::CollapsingHeader::new(section_title("Remotes", remote_count))
+                .default_open(true)
+                .show(ui, |ui| {
+                    if remotes.is_empty() {
+                        muted(ui, "No remote-tracking branches");
+                    }
+                    for (remote, branches) in remotes {
+                        ui.collapsing(remote, |ui| {
+                            for branch in branches {
+                                let label = branch
+                                    .name
+                                    .split_once('/')
+                                    .map_or(branch.name.as_str(), |(_, name)| name);
+                                branch_row(ui, branch, label, selected, scroll_to);
+                            }
+                        });
                     }
                 });
-            }
 
-            ui.add_space(10.0);
-            section(ui, "Tags");
-            if snapshot.tags.is_empty() {
-                ui.label(RichText::new("No tags").small().color(MUTED));
-            }
-            for tag in &snapshot.tags {
-                let label = RichText::new(&tag.name).color(theme::WARNING);
-                if ui.selectable_label(false, label).clicked() {
-                    if let Some(commit) = &tag.peeled_commit {
-                        *selected = Some(commit.clone());
-                        *scroll_to = Some(commit.clone());
-                        ui.ctx().request_repaint();
+            egui::CollapsingHeader::new(section_title("Tags", snapshot.tags.len()))
+                .default_open(true)
+                .show(ui, |ui| {
+                    if snapshot.tags.is_empty() {
+                        muted(ui, "No tags");
                     }
-                }
-            }
+                    for tag in &snapshot.tags {
+                        let colors = palette(ui);
+                        ui.horizontal(|ui| {
+                            tag_icon(ui, colors.warning);
+                            let label = RichText::new(&tag.name).color(colors.warning);
+                            if ui.selectable_label(false, label).clicked() {
+                                if let Some(commit) = &tag.peeled_commit {
+                                    *selected = Some(commit.clone());
+                                    *scroll_to = Some(commit.clone());
+                                    ui.ctx().request_repaint();
+                                }
+                            }
+                        });
+                    }
+                });
         });
 }
 
-fn section(ui: &mut Ui, title: &str) {
-    ui.label(RichText::new(title).strong().size(13.0));
-    ui.add_space(2.0);
+fn section_title(name: &str, count: usize) -> String {
+    format!("{name}  {count}")
 }
 
-fn branch_label(branch: &BranchInfo) -> &str {
-    branch.name.as_str()
+fn muted(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).small().color(palette(ui).muted));
 }
 
 fn branch_row(
@@ -100,21 +103,68 @@ fn branch_row(
     selected: &mut Option<String>,
     scroll_to: &mut Option<String>,
 ) {
-    let text = if branch.is_head {
-        RichText::new(format!("● {label}"))
-            .color(theme::ACCENT)
-            .strong()
-    } else {
-        RichText::new(label)
-    };
+    let colors = palette(ui);
     let is_selected = selected.as_deref() == Some(branch.target.as_str());
-    if ui.selectable_label(is_selected, text).clicked() {
-        *selected = Some(branch.target.clone());
-        *scroll_to = Some(branch.target.clone());
-        ui.ctx().request_repaint();
-    }
+    ui.horizontal(|ui| {
+        let icon_color = if branch.is_head {
+            colors.accent
+        } else if branch.kind == BranchKind::Remote {
+            colors.muted
+        } else {
+            colors.text
+        };
+        if branch.kind == BranchKind::Remote {
+            remote_icon(ui, icon_color);
+        } else {
+            branch_icon(ui, icon_color);
+        }
+        let text = if branch.is_head {
+            RichText::new(label).color(colors.accent).strong()
+        } else {
+            RichText::new(label)
+        };
+        if ui.selectable_label(is_selected, text).clicked() {
+            *selected = Some(branch.target.clone());
+            *scroll_to = Some(branch.target.clone());
+            ui.ctx().request_repaint();
+        }
+    });
 }
 
-fn split_remote(name: &str) -> (&str, &str) {
-    name.split_once('/').unwrap_or(("remote", name))
+fn branch_icon(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+    let painter = ui.painter();
+    let center = rect.center();
+    let stroke = Stroke::new(1.4, color);
+    painter.circle_stroke(center, 3.2, stroke);
+    painter.line_segment(
+        [
+            egui::pos2(center.x, rect.top() + 1.0),
+            egui::pos2(center.x, center.y - 3.2),
+        ],
+        stroke,
+    );
+}
+
+fn remote_icon(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+    let painter = ui.painter();
+    let stroke = Stroke::new(1.3, color);
+    painter.circle_stroke(egui::pos2(rect.left() + 4.5, rect.center().y), 2.4, stroke);
+    painter.circle_stroke(egui::pos2(rect.right() - 4.5, rect.center().y), 2.4, stroke);
+}
+
+fn tag_icon(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+    let c = rect.center();
+    let painter = ui.painter();
+    painter.add(egui::Shape::closed_line(
+        vec![
+            egui::pos2(c.x, rect.top() + 2.0),
+            egui::pos2(rect.right() - 2.0, c.y),
+            egui::pos2(c.x, rect.bottom() - 2.0),
+            egui::pos2(rect.left() + 2.0, c.y),
+        ],
+        Stroke::new(1.4, color),
+    ));
 }

@@ -10,11 +10,19 @@ This first version is **read-only**. It opens a local repository and shows:
 
 It does not stage, commit, merge, or talk to remotes yet. Those are the next milestones below.
 
-![rustrgit welcome screen with Open repository](docs/screenshot.png)
+The window follows the system light or dark appearance. Inter is the interface font and JetBrains Mono is used for hashes and paths. Up and down arrows (or J and K) move through the commit list when you are not typing in a text field.
 
-After a repository is open, the same window shows history, branches, and the working tree:
+Before this visual pass:
 
-![rustrgit showing history, branches, and working tree status](docs/history.png)
+![Previous welcome screen](docs/before-welcome.png)
+
+![Previous history view](docs/before-history.png)
+
+After:
+
+![Welcome screen with Open repository and recent repositories](docs/screenshot.png)
+
+![History, sidebar, and detail panel](docs/history.png)
 
 ## Setup
 
@@ -110,7 +118,7 @@ egui will not look like AppKit or WinUI. GitKraken does not either. The harder f
 
 ## Screenshot
 
-`docs/screenshot.png` is the welcome screen from a launch with no path. `docs/history.png` is the same window after a repository is open. To refresh either shot, compile the optional glow screenshot hook:
+`docs/before-welcome.png` and `docs/before-history.png` are the previous layout. `docs/screenshot.png` is the welcome screen from a launch with no path. `docs/history.png` is the same window after a repository is open. To refresh the new shots, compile the optional glow screenshot hook:
 
 ```bash
 # Welcome screen (no path)

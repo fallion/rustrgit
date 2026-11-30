@@ -1,15 +1,18 @@
-//! Commit list and lane graph.
+//! Commit list and lane graph. Rows are virtualized.
 
-use egui::{Color32, Rect, RichText, Sense, Stroke, Ui, Vec2};
-use rustrgit_core::{Decoration, DecorationKind, GraphRow, History};
+use egui::{
+    epaint::QuadraticBezierShape, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape,
+    Stroke, Ui, Vec2,
+};
+use rustrgit_core::{CommitSummary, Decoration, DecorationKind, GraphRow, History};
 
-use crate::theme::{self, lane_color, MUTED, ROW_HOVER, ROW_SELECT};
-use crate::timefmt::format_git_time;
+use crate::theme::{self, author_color, lane_color, palette};
+use crate::timefmt::{format_git_time, format_relative};
 
-const ROW_H: f32 = 28.0;
-const LANE_W: f32 = 14.0;
-const AUTHOR_W: f32 = 132.0;
-const DATE_W: f32 = 148.0;
+const ROW_H: f32 = 36.0;
+const LANE_W: f32 = 16.0;
+const AUTHOR_W: f32 = 168.0;
+const DATE_W: f32 = 112.0;
 
 pub(crate) fn show(
     ui: &mut Ui,
@@ -18,20 +21,21 @@ pub(crate) fn show(
     scroll_to: &mut Option<String>,
 ) {
     if history.commits.is_empty() {
-        ui.label("This repository has no commits yet.");
+        empty(ui, "This repository has no commits yet.");
         return;
     }
 
-    let graph_w = history.max_columns.max(1) as f32 * LANE_W + 16.0;
-    header(ui, graph_w);
+    let colors = palette(ui);
+    let graph_w = history.max_columns.max(1) as f32 * LANE_W + 18.0;
+    header(ui, graph_w, &colors);
 
+    ui.spacing_mut().item_spacing.y = 0.0;
     let mut area = egui::ScrollArea::vertical()
         .id_salt("history-scroll")
         .auto_shrink([false, false]);
     if let Some(id) = scroll_to.clone() {
         if let Some(index) = history.commits.iter().position(|commit| commit.id == id) {
-            let stride = ROW_H + ui.spacing().item_spacing.y;
-            area = area.vertical_scroll_offset(index as f32 * stride);
+            area = area.vertical_scroll_offset(index as f32 * ROW_H);
             *scroll_to = None;
         }
     }
@@ -44,31 +48,41 @@ pub(crate) fn show(
     });
 
     if history.truncated {
-        ui.add_space(4.0);
+        ui.add_space(theme::SPACE_SM);
         ui.label(
             RichText::new(format!(
                 "Showing the latest {} commits. Raise the limit in the toolbar to load more.",
                 history.commits.len()
             ))
             .small()
-            .color(MUTED),
+            .color(colors.muted),
         );
     }
 }
 
-fn header(ui: &mut Ui, graph_w: f32) {
+fn empty(ui: &mut Ui, message: &str) {
+    ui.add_space(theme::SPACE_XL);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(message).color(palette(ui).muted));
+    });
+}
+
+fn header(ui: &mut Ui, graph_w: f32, colors: &theme::Palette) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 18.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
     let (author_rect, date_rect) = side_columns(rect);
     let commit_rect = Rect::from_min_max(
         egui::pos2(rect.left() + graph_w, rect.top()),
         egui::pos2(author_rect.left(), rect.bottom()),
     );
-    let muted = |text: &str| egui::Label::new(RichText::new(text).small().color(MUTED));
-    ui.put(commit_rect, muted("Commit"));
-    ui.put(author_rect, muted("Author"));
-    ui.put(date_rect, muted("Date"));
-    ui.separator();
+    let label = |text: &str| {
+        egui::Label::new(RichText::new(text).small().color(colors.muted)).sense(Sense::hover())
+    };
+    ui.put(commit_rect, label("Commit"));
+    ui.put(author_rect, label("Author"));
+    ui.put(date_rect, label("When"));
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, colors.line));
 }
 
 fn side_columns(rect: Rect) -> (Rect, Rect) {
@@ -82,25 +96,25 @@ fn side_columns(rect: Rect) -> (Rect, Rect) {
 
 fn row(
     ui: &mut Ui,
-    commit: &rustrgit_core::CommitSummary,
+    commit: &CommitSummary,
     graph_w: f32,
     is_selected: bool,
     selected: &mut Option<String>,
 ) {
+    let colors = palette(ui);
     let available = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(available, ROW_H), Sense::click());
     let bg = if is_selected {
-        ROW_SELECT
+        colors.row_select
     } else if response.hovered() {
-        ROW_HOVER
+        colors.row_hover
     } else {
         Color32::TRANSPARENT
     };
     if bg != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 0.0, bg);
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(4), bg);
     }
-    ui.painter()
-        .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, theme::LINE));
 
     let graph_rect = Rect::from_min_size(rect.min, Vec2::new(graph_w, rect.height()));
     paint_graph(ui.painter(), graph_rect, &commit.graph);
@@ -108,7 +122,7 @@ fn row(
     let (author_rect, date_rect) = side_columns(rect);
     let text_rect = Rect::from_min_max(
         egui::pos2(rect.left() + graph_w, rect.top()),
-        egui::pos2(author_rect.left(), rect.bottom()),
+        egui::pos2(author_rect.left() - theme::SPACE_SM, rect.bottom()),
     );
     ui.scope_builder(
         egui::UiBuilder::new()
@@ -119,47 +133,47 @@ fn row(
                 egui::Label::new(
                     RichText::new(&commit.short_id)
                         .monospace()
-                        .color(MUTED)
-                        .size(12.0),
+                        .size(12.0)
+                        .color(colors.muted),
                 )
                 .sense(Sense::hover()),
             );
             for decoration in commit.decorations.iter().take(3) {
-                chip(ui, decoration, lane_color(commit.graph.color));
+                pill(ui, decoration, lane_color(commit.graph.color));
             }
             let extra = commit.decorations.len().saturating_sub(3);
             if extra > 0 {
-                ui.label(RichText::new(format!("+{extra}")).small().color(MUTED));
+                ui.label(
+                    RichText::new(format!("+{extra}"))
+                        .small()
+                        .color(colors.muted),
+                );
             }
             let summary_w = ui.available_width().max(24.0);
             ui.add_sized(
                 Vec2::new(summary_w, ROW_H),
-                egui::Label::new(RichText::new(&commit.summary).size(13.0))
+                egui::Label::new(RichText::new(&commit.summary).size(13.5))
                     .truncate()
                     .sense(Sense::hover()),
             );
         },
     );
-    ui.put(
-        author_rect,
-        egui::Label::new(RichText::new(&commit.author_name).color(MUTED))
-            .truncate()
-            .sense(Sense::hover()),
-    );
+
+    paint_author(ui, author_rect, &commit.author_name);
+    let when = format_relative(commit.author_time, commit.author_offset_minutes);
+    let absolute = format_git_time(commit.author_time, commit.author_offset_minutes);
     ui.put(
         date_rect,
         egui::Label::new(
-            RichText::new(format_git_time(
-                commit.author_time,
-                commit.author_offset_minutes,
-            ))
-            .monospace()
-            .color(MUTED)
-            .size(12.0),
+            RichText::new(when)
+                .monospace()
+                .size(12.0)
+                .color(colors.muted),
         )
         .truncate()
         .sense(Sense::hover()),
-    );
+    )
+    .on_hover_text(absolute);
 
     if response.clicked() {
         *selected = Some(commit.id.clone());
@@ -167,14 +181,50 @@ fn row(
     }
 }
 
-fn chip(ui: &mut Ui, decoration: &Decoration, lane: Color32) {
+fn paint_author(ui: &mut Ui, rect: Rect, name: &str) {
+    let colors = palette(ui);
+    let center = egui::pos2(rect.left() + 12.0, rect.center().y);
+    let color = author_color(name);
+    ui.painter().circle_filled(center, 11.0, color);
+    ui.painter().text(
+        center,
+        Align2::CENTER_CENTER,
+        initials(name),
+        FontId::new(10.0, egui::FontFamily::Name("semibold".into())),
+        Color32::WHITE,
+    );
+    let name_rect = Rect::from_min_max(egui::pos2(rect.left() + 28.0, rect.top()), rect.max);
+    ui.put(
+        name_rect,
+        egui::Label::new(RichText::new(name).size(13.0).color(colors.text))
+            .truncate()
+            .sense(Sense::hover()),
+    );
+}
+
+fn initials(name: &str) -> String {
+    let mut parts = name.split_whitespace().filter(|part| !part.is_empty());
+    let Some(first) = parts.next() else {
+        return "?".to_owned();
+    };
+    let first_letter = first.chars().next().unwrap_or('?');
+    match parts.next().and_then(|part| part.chars().next()) {
+        Some(second) => format!("{first_letter}{second}").to_uppercase(),
+        None => first_letter.to_uppercase().to_string(),
+    }
+}
+
+fn pill(ui: &mut Ui, decoration: &Decoration, lane: Color32) {
     let (fill, text) = match decoration.kind {
-        DecorationKind::LocalBranch | DecorationKind::Head => (lane.gamma_multiply(0.22), lane),
+        DecorationKind::LocalBranch | DecorationKind::Head => (lane.gamma_multiply(0.18), lane),
         DecorationKind::RemoteBranch => (
-            Color32::from_rgb(36, 48, 68),
-            Color32::from_rgb(156, 186, 220),
+            Color32::from_rgb(48, 72, 110).gamma_multiply(0.55),
+            lane_color(0),
         ),
-        DecorationKind::Tag => (Color32::from_rgb(68, 54, 28), theme::WARNING),
+        DecorationKind::Tag => (
+            palette(ui).warning.gamma_multiply(0.18),
+            palette(ui).warning,
+        ),
     };
     let name = if decoration.is_head {
         format!("● {}", decoration.name)
@@ -183,45 +233,54 @@ fn chip(ui: &mut Ui, decoration: &Decoration, lane: Color32) {
     };
     egui::Frame::NONE
         .fill(fill)
-        .corner_radius(egui::CornerRadius::same(3))
-        .inner_margin(egui::Margin::symmetric(6, 2))
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(7, 2))
         .show(ui, |ui| {
             ui.label(RichText::new(name).size(11.0).color(text).strong());
         });
 }
 
 fn paint_graph(painter: &egui::Painter, rect: Rect, row: &GraphRow) {
-    let center_x = |column: usize| rect.left() + 8.0 + column as f32 * LANE_W + LANE_W * 0.5;
+    let center_x = |column: usize| rect.left() + 10.0 + column as f32 * LANE_W + LANE_W * 0.5;
     let top = rect.top();
     let bottom = rect.bottom();
     let mid = rect.center().y;
-    let stroke = |color: u8| Stroke::new(1.7, lane_color(color));
+    let stroke_of = |color: u8| Stroke::new(2.0, lane_color(color));
 
     for segment in &row.through {
         let x = center_x(segment.column);
         painter.line_segment(
             [egui::pos2(x, top), egui::pos2(x, bottom)],
-            stroke(segment.color),
+            stroke_of(segment.color),
         );
     }
     if row.incoming {
         let x = center_x(row.column);
-        painter.line_segment([egui::pos2(x, top), egui::pos2(x, mid)], stroke(row.color));
+        painter.line_segment(
+            [egui::pos2(x, top), egui::pos2(x, mid)],
+            stroke_of(row.color),
+        );
     }
     for segment in &row.parents {
         let start = egui::pos2(center_x(row.column), mid);
         let end = egui::pos2(center_x(segment.column), bottom);
-        let stroke = stroke(segment.color);
+        let stroke = stroke_of(segment.color);
         if segment.column == row.column {
             painter.line_segment([start, end], stroke);
         } else {
-            let corner = egui::pos2(end.x, start.y);
-            painter.line_segment([start, corner], stroke);
-            painter.line_segment([corner, end], stroke);
+            let control = Pos2::new(end.x, mid);
+            painter.add(Shape::QuadraticBezier(
+                QuadraticBezierShape::from_points_stroke(
+                    [start, control, end],
+                    false,
+                    Color32::TRANSPARENT,
+                    stroke,
+                ),
+            ));
         }
     }
 
     let node = egui::pos2(center_x(row.column), mid);
-    painter.circle_filled(node, 4.0, lane_color(row.color));
-    painter.circle_stroke(node, 4.0, Stroke::new(1.0, Color32::from_rgb(16, 19, 28)));
+    painter.circle_filled(node, 5.0, lane_color(row.color));
+    painter.circle_stroke(node, 5.0, Stroke::new(2.0, Color32::from_black_alpha(40)));
 }
