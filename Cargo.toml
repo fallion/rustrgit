@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/rustrgit-core", "crates/rustrgit"]
+default-members = ["crates/rustrgit"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/fallion/rustrgit"
+rust-version = "1.95"
+
+[workspace.dependencies]
+chrono = "0.4"
+eframe = { version = "0.37", default-features = true, features = ["persistence"] }
+egui = "0.37"
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+rfd = "0.18"
+tempfile = "3"
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

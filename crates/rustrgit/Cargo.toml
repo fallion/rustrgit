@@ -1,0 +1,22 @@
+[package]
+name = "rustrgit"
+description = "Read-only desktop Git client: history graph, branches, tags, and working tree status."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+rfd = { workspace = true }
+rustrgit-core = { path = "../rustrgit-core" }
+
+[features]
+# Capture a window with EFRAME_SCREENSHOT_TO=out.png. Used to refresh docs/screenshot.png.
+screenshot = ["eframe/__screenshot", "eframe/glow"]
+
+[lints]
+workspace = true
