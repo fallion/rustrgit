@@ -1,0 +1,20 @@
+# Rust for local development and CI. rust-toolchain.toml pins the same release
+# for rustup, so `mise install` and a plain `rustup show` agree.
+
+[tools]
+rust = { version = "1.100.1", profile = "minimal", components = ["rustfmt", "clippy"] }
+
+[tasks.run]
+description = "Launch the rustrgit window. Extra arguments are passed to the app: mise run run -- /path/to/repo"
+run = "cargo run --"
+
+[tasks.test]
+description = "Run the workspace tests"
+run = "cargo test --workspace"
+
+[tasks.lint]
+description = "Check formatting and run clippy"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets -- -D warnings",
+]
