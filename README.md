@@ -16,24 +16,49 @@ After a repository is open, the same window shows history, branches, and the wor
 
 ![rustrgit showing history, branches, and working tree status](docs/history.png)
 
-## Build and run
+## Setup
 
-Install a stable Rust toolchain (1.95 or newer; `rust-toolchain.toml` pins stable) and a C toolchain. libgit2 is compiled from source, so you need CMake and a C compiler. The window uses [egui](https://github.com/emilk/egui) / eframe, which needs the usual platform GUI libraries.
+[mise](https://mise.jdx.dev) installs the Rust toolchain. `mise.toml` pins **Rust 1.100.1** with rustfmt and clippy. `rust-toolchain.toml` names that same release, so rustup and CI (which runs `jdx/mise-action`) stay on it. The crates declare a minimum of Rust 1.95; the pin is the version this repo is built with.
+
+Install mise, then the toolchain:
 
 ```bash
-# Linux (Debian/Ubuntu)
+curl https://mise.run | sh
+# restart the shell, or follow https://mise.jdx.dev/getting-started.html
+cd rustrgit
+mise install
+```
+
+libgit2 is compiled from source, so you also need CMake and a C compiler. The window uses [egui](https://github.com/emilk/egui) / eframe, which needs the usual platform GUI libraries.
+
+Linux (Debian/Ubuntu):
+
+```bash
 sudo apt-get install build-essential cmake pkg-config \
   libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
   libxkbcommon-dev libwayland-dev libssl-dev
+```
 
+macOS: the Xcode command-line tools, plus CMake (`xcode-select --install` and `brew install cmake`).
+
+Windows: Visual Studio Build Tools with the C++ workload, and CMake. The native file dialog and the window do not need extra packages beyond those.
+
+If you already use rustup and skip mise, `rustup show` in this directory selects 1.100.1 from `rust-toolchain.toml`.
+
+## Build and run
+
+```bash
+mise run run
+# or, after the toolchain is on PATH:
 cargo run
 ```
 
-`rustrgit` is the default workspace member, so `cargo run` from this repository launches the window. It starts on a welcome screen. **Open repository…** (on that screen, and in the toolbar) opens the native folder picker. If the folder is not a Git repository, the window says so and keeps the previous view, or stays on the welcome screen when nothing is open yet.
+`rustrgit` is the default workspace member, so either command from this repository launches the window. It starts on a welcome screen. **Open repository…** (on that screen, and in the toolbar) opens the native folder picker. If the folder is not a Git repository, the window says so and keeps the previous view, or stays on the welcome screen when nothing is open yet.
 
 A path is an optional shortcut and skips the picker:
 
 ```bash
+mise run run -- /path/to/repo
 cargo run -- /path/to/repo
 ```
 
@@ -42,10 +67,11 @@ cargo run -- /path/to/repo
 Refresh with the toolbar button or F5. The history limit (200–5000 commits) is in the toolbar. Select a commit to read its message and the paths it changed relative to its first parent. Select a branch or tag to jump to that commit. **Open repository…** switches to another folder while the app is running.
 
 ```bash
-cargo test --workspace
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+mise run test
+mise run lint
 ```
+
+`mise run lint` is `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`. The same commands work without mise once the toolchain is installed.
 
 ## Layout
 
