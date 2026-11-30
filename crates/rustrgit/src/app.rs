@@ -196,21 +196,24 @@ impl RustrgitApp {
                 );
                 branch_pill(ui, &head_label(snapshot), colors.accent);
             }
+            let mut limit_changed = false;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Open repository…").clicked() {
                     self.browse(ui.ctx());
                 }
                 if self.snapshot.is_some() {
-                    // The outer layout is right-to-left. Keep the label on the
-                    // left of its dropdown by nesting a left-to-right row.
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        self.limit_picker(ui);
-                    });
+                    // Widgets are placed from the right, so the combo is added
+                    // before its label and still reads left-to-right on screen.
+                    limit_changed = self.history_combo(ui);
+                    ui.label(RichText::new("History").color(palette(ui).muted));
                     if ui.button("Refresh").clicked() {
                         self.reload();
                     }
                 }
             });
+            if limit_changed {
+                self.reload();
+            }
         });
         let colors = palette(ui);
         if self.snapshot.is_some() {
@@ -227,8 +230,7 @@ impl RustrgitApp {
         }
     }
 
-    fn limit_picker(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("History").color(palette(ui).muted));
+    fn history_combo(&mut self, ui: &mut Ui) -> bool {
         let mut limit = self.history_limit;
         let changed = egui::ComboBox::from_id_salt("history-limit")
             .selected_text(limit.to_string())
@@ -245,8 +247,8 @@ impl RustrgitApp {
             .unwrap_or(false);
         if changed {
             self.history_limit = limit;
-            self.reload();
         }
+        changed
     }
 
     fn draw_center(&mut self, ui: &mut Ui) {
