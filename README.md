@@ -2,15 +2,17 @@
 
 A desktop Git client in Rust, aimed at the kind of repository view GitKraken is built around: a commit graph, a branch list, and the working tree, in one window.
 
-This first version is **read-only**. It opens a local repository and shows:
+This version is **read-only**. It opens a local repository and shows:
 
 - commit history as a list, with a lane graph for branches and merges
 - local branches, remote-tracking branches, and tags
 - staged, unstaged, untracked, and conflicted paths
+- a unified diff for a commit path or a working-tree path
+- a search across the loaded commits by message, author, or hash
 
 It does not stage, commit, merge, or talk to remotes yet. Those are the next milestones below.
 
-The window follows the system light or dark appearance. Inter is the interface font and JetBrains Mono is used for hashes and paths. Up and down arrows (or J and K) move through the commit list when you are not typing in a text field.
+Appearance is System, Light, or Dark. The choice is stored with the recent-repository list. Inter is the interface font and JetBrains Mono is used for hashes, paths, and diffs. Ctrl+F or Cmd+F focuses the search. The lane graph is hidden while a query is active, so a gap in the list is not drawn as a branch. `?` opens the shortcut list, and Ctrl+K or Cmd+K opens the command palette. Up and down arrows (or J and K) move through the commits that match the current search.
 
 Before this visual pass:
 
@@ -23,6 +25,8 @@ After:
 ![Welcome screen with Open repository and recent repositories](docs/screenshot.png)
 
 ![History, sidebar, and detail panel](docs/history.png)
+
+![Unified diff for the selected commit path](docs/diff.png)
 
 ## Setup
 
@@ -70,9 +74,9 @@ mise run run -- /path/to/repo
 cargo run -- /path/to/repo
 ```
 
-`rustrgit --help` prints the same usage. You can also type a path in the toolbar and press Enter.
+`rustrgit --help` prints the same usage. On the welcome screen you can also type a path and press Enter.
 
-Refresh with the toolbar button or F5. The history limit (200–5000 commits) is in the toolbar. Select a commit to read its message and the paths it changed relative to its first parent. Select a branch or tag to jump to that commit. **Open repository…** switches to another folder while the app is running.
+Refresh with the toolbar button or F5. The history limit (200–5000 commits) is in the toolbar. **Load older commits**, at the end of the list, reads the next 1,000, up to 20,000. Select a commit to read its message and the paths it changed relative to its first parent, then click a path for the unified diff. Click a staged, unstaged, or untracked path for the working-tree diff. Select a branch or tag to jump to that commit. **Open repository…** switches to another folder while the app is running. **System / Light / Dark** in the toolbar changes the appearance immediately.
 
 ```bash
 mise run test
@@ -88,7 +92,7 @@ crates/rustrgit-core   Git reads: history, lane layout, refs, status
 crates/rustrgit        eframe window
 ```
 
-`rustrgit-core` is the place for repository behavior. The window asks it for a [`Snapshot`](crates/rustrgit-core/src/model.rs) and for the file list of one commit. The core crate does not link the GUI.
+`rustrgit-core` is the place for repository behavior. The window asks it for a [`Snapshot`](crates/rustrgit-core/src/model.rs), the file list of one commit, a unified diff, and the commits that match a search. The core crate does not link the GUI.
 
 ## Stack
 
@@ -104,12 +108,12 @@ Tradeoffs against the other toolkits that were in the running:
 - **Slint** looks more native and is pleasant for forms, but a dense commit graph wants an immediate-mode canvas, and the toolkit's GPL-or-commercial license is an awkward default for this project.
 - **Tauri** would make a rich diff viewer easier (HTML, syntax highlighting), at the cost of a second language, a larger stack, and a less direct path for a custom graph.
 
-egui will not look like AppKit or WinUI. GitKraken does not either. The harder follow-up is a text diff: egui can show it, and a syntax-highlighted side-by-side diff will be more work than it would be in a webview.
+egui will not look like AppKit or WinUI. GitKraken does not either. The unified diff colors added lines, removed lines, and hunk headers. A side-by-side view with language syntax highlighting is still more work here than it would be in a webview.
 
 ## Roadmap
 
 1. **Stage and commit.** Checkbox the working tree, write the index, create a commit on the current branch.
-2. **Diffs.** Unified and side-by-side patch for the selected commit and for unstaged changes, with syntax highlighting.
+2. **Richer diffs.** Side-by-side patches and language syntax highlighting. Unified diffs for a commit path and for staged, unstaged, and untracked files are already in the window.
 3. **Branch operations.** Create, rename, delete, checkout. Fast-forward when it is safe.
 4. **Merge and rebase.** Start them, and when they stop, show the conflicted files. Editing a conflict is its own step.
 5. **Remotes.** Fetch, pull, and push, with credentials kept out of the repo (https first; SSH after).
@@ -118,15 +122,22 @@ egui will not look like AppKit or WinUI. GitKraken does not either. The harder f
 
 ## Screenshot
 
-`docs/before-welcome.png` and `docs/before-history.png` are the previous layout. `docs/screenshot.png` is the welcome screen from a launch with no path. `docs/history.png` is the same window after a repository is open. To refresh the new shots, compile the optional glow screenshot hook:
+`docs/before-welcome.png` and `docs/before-history.png` are the previous layout. `docs/screenshot.png` is the welcome screen from a launch with no path. `docs/history.png` is the same window after a repository is open. `docs/diff.png` is the unified diff for the selected commit’s first changed path. To refresh the new shots, compile the optional glow screenshot hook:
 
 ```bash
 # Welcome screen (no path)
+RUSTRGIT_SHOT_THEME=dark \
 EFRAME_SCREENSHOT_TO=docs/screenshot.png \
   cargo run -p rustrgit --features screenshot
 
 # Repository view
+RUSTRGIT_SHOT_THEME=dark \
 EFRAME_SCREENSHOT_TO=docs/history.png \
+  cargo run -p rustrgit --features screenshot -- /path/to/repo
+
+# Diff open on the first file of the selected commit
+RUSTRGIT_SHOT_THEME=dark RUSTRGIT_SHOT_DIFF=1 \
+EFRAME_SCREENSHOT_TO=docs/diff.png \
   cargo run -p rustrgit --features screenshot -- /path/to/repo
 ```
 

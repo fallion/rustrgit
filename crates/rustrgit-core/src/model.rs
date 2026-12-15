@@ -300,6 +300,60 @@ pub struct FileList {
     pub truncated: bool,
 }
 
+/// Which side of a line a unified diff is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffLineKind {
+    /// `diff --git`, `index`, `---`, and `+++` lines.
+    Header,
+    /// An `@@` hunk header.
+    Hunk,
+    /// A line present on both sides.
+    Context,
+    /// A line added on the new side.
+    Added,
+    /// A line removed from the old side.
+    Removed,
+    /// Anything else libgit2 reports, such as a "\ No newline" note.
+    Meta,
+}
+
+/// One line of a unified diff, without the leading `+`/`-`/` ` marker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffLine {
+    /// How to color the line.
+    pub kind: DiffLineKind,
+    /// Line number on the old side. Absent for additions and some headers.
+    pub old_lineno: Option<u32>,
+    /// Line number on the new side. Absent for deletions and some headers.
+    pub new_lineno: Option<u32>,
+    /// Line text, without the trailing newline.
+    pub text: String,
+}
+
+/// A unified diff for one path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextDiff {
+    /// Path the diff was requested for.
+    pub path: String,
+    /// The file is binary, so no text lines are included.
+    pub binary: bool,
+    /// The line list was cut off.
+    pub truncated: bool,
+    /// Unified diff lines, in order.
+    pub lines: Vec<DiffLine>,
+}
+
+/// Where a working-tree diff is taken from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorktreeDiff {
+    /// Index compared with `HEAD`.
+    Staged,
+    /// Work tree compared with the index, for a tracked path.
+    Unstaged,
+    /// A path that is not in the index.
+    Untracked,
+}
+
 /// Everything the window shows for one repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {

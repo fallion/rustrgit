@@ -6,7 +6,9 @@
 
 #![forbid(unsafe_code)]
 
+mod diff;
 mod error;
+mod filter;
 mod graph;
 mod history;
 mod model;
@@ -16,9 +18,11 @@ mod status;
 mod text;
 
 pub use error::{Error, Result};
+pub use filter::matching_commits;
 pub use graph::{layout, CommitSpec, GraphRow, LaneSegment};
 pub use model::{
-    BranchInfo, BranchKind, ChangeKind, CommitSummary, Decoration, DecorationKind, FileList,
-    HeadInfo, HeadKind, History, PathChange, RepoOperation, Snapshot, TagInfo, WorktreeStatus,
+    BranchInfo, BranchKind, ChangeKind, CommitSummary, Decoration, DecorationKind, DiffLine,
+    DiffLineKind, FileList, HeadInfo, HeadKind, History, PathChange, RepoOperation, Snapshot,
+    TagInfo, TextDiff, WorktreeDiff, WorktreeStatus,
 };
 pub use repo::Repo;

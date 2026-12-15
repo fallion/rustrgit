@@ -92,9 +92,52 @@ pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
 }
 
-/// Install both themes and the bundled fonts. Follows the OS appearance.
-pub fn apply(ctx: &egui::Context) {
-    ctx.set_theme(egui::ThemePreference::System);
+/// Which appearance the window follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeChoice {
+    /// Match the operating system.
+    System,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+}
+
+impl ThemeChoice {
+    /// Value stored next to the recent-repository list.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Parse a stored value. Unknown text falls back to the system appearance.
+    #[must_use]
+    pub fn from_stored(value: &str) -> Self {
+        match value {
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            _ => Self::System,
+        }
+    }
+
+    /// Label for the toolbar and the command palette.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+}
+
+/// Install both themes and the bundled fonts, then apply `choice`.
+pub fn apply(ctx: &egui::Context, choice: ThemeChoice) {
+    set_choice(ctx, choice);
     ctx.set_visuals_of(egui::Theme::Dark, visuals(true));
     ctx.set_visuals_of(egui::Theme::Light, visuals(false));
     ctx.all_styles_mut(|style| {
@@ -105,6 +148,15 @@ pub fn apply(ctx: &egui::Context) {
         style.interaction.selectable_labels = false;
     });
     ctx.set_fonts(fonts());
+}
+
+/// Switch appearance without reinstalling fonts.
+pub fn set_choice(ctx: &egui::Context, choice: ThemeChoice) {
+    ctx.set_theme(match choice {
+        ThemeChoice::System => egui::ThemePreference::System,
+        ThemeChoice::Light => egui::ThemePreference::Light,
+        ThemeChoice::Dark => egui::ThemePreference::Dark,
+    });
 }
 
 fn visuals(dark: bool) -> Visuals {
