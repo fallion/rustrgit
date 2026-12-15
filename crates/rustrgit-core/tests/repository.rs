@@ -531,6 +531,143 @@ fn worktree_diff_covers_staged_unstaged_and_untracked() {
 }
 
 #[test]
+fn literal_pathspec_does_not_treat_the_name_as_a_pattern() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    let id = builder.commit(
+        &[],
+        "names\n",
+        &[("star*.txt", b"literal\n"), ("starX.txt", b"other\n")],
+        &[],
+    );
+    let _ = builder;
+    drop(git);
+
+    let diff = fixture
+        .open()
+        .file_diff(&id.to_string(), "star*.txt")
+        .expect("diff");
+    assert!(diff.lines.iter().any(|line| line.text == "literal"));
+    assert!(diff.lines.iter().all(|line| line.text != "other"));
+}
+
+#[test]
+fn renamed_file_diff_shows_the_edit_not_a_full_add() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    let root = builder.commit(&[], "base\n", &[("a.txt", b"hello\n")], &[]);
+    let child = builder.commit(
+        &[root],
+        "rename\n",
+        &[("b.txt", b"hello\nworld\n")],
+        &["a.txt"],
+    );
+    let _ = builder;
+    drop(git);
+
+    let diff = fixture
+        .open()
+        .file_diff(&child.to_string(), "b.txt")
+        .expect("diff");
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Context && line.text == "hello"));
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Added && line.text == "world"));
+}
+
+#[test]
+fn binary_and_capped_diffs_are_not_errors() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    let binary = builder.commit(&[], "bin\n", &[("bin.dat", b"a\0b")], &[]);
+    let mut body = String::new();
+    for _ in 0..4_050 {
+        body.push_str("x\n");
+    }
+    let long = builder.commit(&[binary], "long\n", &[("long.txt", body.as_bytes())], &[]);
+    let _ = builder;
+    drop(git);
+
+    let repo = fixture.open();
+    let binary_diff = repo
+        .file_diff(&binary.to_string(), "bin.dat")
+        .expect("binary");
+    assert!(binary_diff.binary);
+    assert!(binary_diff.lines.is_empty());
+    let long_diff = repo.file_diff(&long.to_string(), "long.txt").expect("long");
+    assert!(long_diff.truncated);
+    assert_eq!(long_diff.lines.len(), 4_000);
+}
+
+#[test]
+fn missing_newline_note_is_metadata() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    let root = builder.commit(&[], "nl\n", &[("n.txt", b"hello\n")], &[]);
+    let child = builder.commit(&[root], "drop nl\n", &[("n.txt", b"hello")], &[]);
+    let _ = builder;
+    drop(git);
+
+    let diff = fixture
+        .open()
+        .file_diff(&child.to_string(), "n.txt")
+        .expect("diff");
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Meta && line.text.contains("No newline")));
+}
+
+#[cfg(unix)]
+#[test]
+fn untracked_symlink_shows_the_link_text() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    builder.commit(&[], "init\n", &[("README", b"hi\n")], &[]);
+    checkout(&git);
+    std::fs::write(fixture.path().join("elsewhere"), "secret contents\n").expect("target");
+    std::os::unix::fs::symlink("elsewhere", fixture.path().join("link.txt")).expect("symlink");
+    let _ = builder;
+    drop(git);
+
+    let diff = fixture
+        .open()
+        .worktree_file_diff("link.txt", WorktreeDiff::Untracked)
+        .expect("diff");
+    assert!(diff.lines.iter().any(|line| line.text == "elsewhere"));
+    assert!(diff.lines.iter().all(|line| !line.text.contains("secret")));
+}
+
+#[test]
+fn large_untracked_file_is_capped() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    builder.commit(&[], "init\n", &[("README", b"hi\n")], &[]);
+    checkout(&git);
+    std::fs::write(fixture.path().join("big.txt"), vec![b'a'; 1_048_576 + 64]).expect("big");
+    let _ = builder;
+    drop(git);
+
+    let diff = fixture
+        .open()
+        .worktree_file_diff("big.txt", WorktreeDiff::Untracked)
+        .expect("diff");
+    assert!(diff.truncated);
+    assert!(!diff.binary);
+    assert!(diff.lines.len() < 100);
+}
+
+#[test]
 fn history_filter_matches_message_author_and_hash() {
     let fixture = Fixture::new();
     let git = fixture.git();

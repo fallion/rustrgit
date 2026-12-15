@@ -47,6 +47,8 @@ pub(crate) struct RustrgitApp {
     recent: Vec<String>,
     open_request: Option<OpenRequest>,
     query: String,
+    /// Query `follow_filter` has already applied, so a later branch click is kept.
+    filter_query: String,
     focus_search: bool,
     theme: ThemeChoice,
     file_pick: Option<FilePick>,
@@ -73,6 +75,7 @@ impl RustrgitApp {
             recent: load_recent(cc.storage),
             open_request: None,
             query: String::new(),
+            filter_query: String::new(),
             focus_search: false,
             theme,
             file_pick: None,
@@ -124,6 +127,7 @@ impl RustrgitApp {
                 self.error = None;
                 self.files = None;
                 self.query.clear();
+                self.filter_query.clear();
                 self.file_pick = None;
                 self.diff = None;
                 self.palette_open = false;
@@ -153,6 +157,7 @@ impl RustrgitApp {
                 self.error = None;
                 self.files = None;
                 self.diff = None;
+                self.reconcile_worktree_pick();
             }
             Err(err) => self.error = Some(err.to_string()),
         }
@@ -376,6 +381,7 @@ impl RustrgitApp {
             &mut self.selected,
             &mut self.scroll_to,
             &self.query,
+            self.history_limit < MAX_HISTORY,
             &mut load_older,
         );
         if load_older {
@@ -426,8 +432,13 @@ impl eframe::App for RustrgitApp {
                 .default_size(230.0)
                 .min_size(160.0)
                 .show(ui, |ui| {
+                    let before = self.selected.clone();
                     if let Some(snapshot) = &self.snapshot {
                         ui::show_sidebar(ui, snapshot, &mut self.selected, &mut self.scroll_to);
+                    }
+                    if self.selected != before {
+                        self.query.clear();
+                        self.filter_query.clear();
                     }
                 });
         }
@@ -561,6 +572,10 @@ impl RustrgitApp {
     }
 
     fn follow_filter(&mut self) {
+        if self.query == self.filter_query {
+            return;
+        }
+        self.filter_query = self.query.clone();
         if self.query.trim().is_empty() {
             return;
         }
@@ -579,6 +594,49 @@ impl RustrgitApp {
             let id = history.commits[indexes[0]].id.clone();
             self.selected = Some(id.clone());
             self.scroll_to = Some(id);
+        }
+    }
+
+    fn reconcile_worktree_pick(&mut self) {
+        let Some(pick) = self.file_pick.clone() else {
+            return;
+        };
+        if pick.source == DiffSource::Commit {
+            return;
+        }
+        let Some(status) = self.snapshot.as_ref().map(|snapshot| &snapshot.status) else {
+            return;
+        };
+        let listed = |changes: &[rustrgit_core::PathChange]| {
+            changes.iter().any(|change| change.path == pick.path)
+        };
+        let still_there = match pick.source {
+            DiffSource::Staged => listed(&status.staged),
+            DiffSource::Unstaged => listed(&status.unstaged),
+            DiffSource::Untracked => listed(&status.untracked),
+            DiffSource::Commit => true,
+        };
+        if still_there {
+            return;
+        }
+        let source = if listed(&status.staged) {
+            Some(DiffSource::Staged)
+        } else if listed(&status.unstaged) {
+            Some(DiffSource::Unstaged)
+        } else if listed(&status.untracked) {
+            Some(DiffSource::Untracked)
+        } else {
+            None
+        };
+        match source {
+            Some(source) => {
+                self.file_pick = Some(FilePick { source, ..pick });
+                self.diff = None;
+            }
+            None => {
+                self.file_pick = None;
+                self.diff = None;
+            }
         }
     }
 
@@ -745,11 +803,9 @@ impl RustrgitApp {
                     kind: CommandKind::Search,
                 },
             );
-            if self
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.history.truncated)
-            {
+            if self.snapshot.as_ref().is_some_and(|snapshot| {
+                snapshot.history.truncated && self.history_limit < MAX_HISTORY
+            }) {
                 commands.push(Command {
                     label: "Load older commits",
                     kind: CommandKind::LoadOlder,

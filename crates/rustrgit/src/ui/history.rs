@@ -20,6 +20,7 @@ pub(crate) fn show(
     selected: &mut Option<String>,
     scroll_to: &mut Option<String>,
     query: &str,
+    can_load_more: bool,
     load_older: &mut bool,
 ) {
     if history.commits.is_empty() {
@@ -44,7 +45,7 @@ pub(crate) fn show(
     }
     if matches.is_empty() {
         empty(ui, "No commits match this search.");
-        if history.truncated {
+        if history.truncated && can_load_more {
             load_older_button(ui, load_older);
         }
         return;
@@ -70,7 +71,7 @@ pub(crate) fn show(
             *scroll_to = None;
         }
     }
-    let extra = usize::from(history.truncated);
+    let extra = usize::from(history.truncated && can_load_more);
     area.show_rows(ui, ROW_H, matches.len() + extra, |ui, range| {
         for index in range {
             if index >= matches.len() {
@@ -82,6 +83,14 @@ pub(crate) fn show(
             row(ui, commit, graph_w, searching, is_selected, selected);
         }
     });
+    if history.truncated && !can_load_more {
+        ui.add_space(theme::SPACE_SM);
+        ui.label(
+            RichText::new("Showing the oldest commits this window will load.")
+                .small()
+                .color(colors.muted),
+        );
+    }
 }
 
 fn load_older_button(ui: &mut Ui, load_older: &mut bool) {
