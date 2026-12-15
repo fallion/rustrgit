@@ -78,7 +78,12 @@ pub(crate) fn show(
                         ui.horizontal(|ui| {
                             tag_icon(ui, colors.warning);
                             let label = RichText::new(&tag.name).color(colors.warning);
-                            if ui.selectable_label(false, label).clicked() {
+                            let response = ui.selectable_label(false, label);
+                            let tip = match &tag.message {
+                                Some(message) => format!("{}\n{message}", tag.name),
+                                None => tag.name.clone(),
+                            };
+                            if response.on_hover_text(tip).clicked() {
                                 if let Some(commit) = &tag.peeled_commit {
                                     *selected = Some(commit.clone());
                                     *scroll_to = Some(commit.clone());
@@ -126,7 +131,12 @@ fn branch_row(
         } else {
             RichText::new(label)
         };
-        if ui.selectable_label(is_selected, text).clicked() {
+        let response = ui.selectable_label(is_selected, text);
+        let tip = match &branch.upstream {
+            Some(upstream) => format!("{}\ntracking {upstream}", branch.name),
+            None => branch.name.clone(),
+        };
+        if response.on_hover_text(tip).clicked() {
             *selected = Some(branch.target.clone());
             *scroll_to = Some(branch.target.clone());
             ui.ctx().request_repaint();

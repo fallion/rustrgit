@@ -1,8 +1,9 @@
+use crate::diff;
 use crate::history;
 use crate::model::{RepoOperation, Snapshot};
 use crate::refs;
 use crate::status;
-use crate::{Error, FileList, Result};
+use crate::{Error, FileList, Result, TextDiff, WorktreeDiff};
 use std::path::Path;
 
 /// An open Git repository.
@@ -89,6 +90,31 @@ impl Repo {
     /// libgit2 error when the commit cannot be loaded.
     pub fn commit_files(&self, id: &str) -> Result<FileList> {
         status::commit_files(&self.inner, id)
+    }
+
+    /// Unified diff of `path` in commit `id`, against its first parent.
+    ///
+    /// A root commit is diffed against an empty tree. The result is text only;
+    /// a binary file is reported with [`TextDiff::binary`] set and no lines.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadCommitId`] when `id` is not an object id, and a
+    /// libgit2 error when the commit or the diff cannot be read.
+    pub fn file_diff(&self, id: &str, path: &str) -> Result<TextDiff> {
+        diff::commit_diff(&self.inner, id, path)
+    }
+
+    /// Unified diff of `path` in the working tree.
+    ///
+    /// Staged compares the index with `HEAD`, unstaged compares the work tree
+    /// with the index, and untracked reads the file as a set of additions.
+    ///
+    /// # Errors
+    ///
+    /// Returns a libgit2 error when the diff cannot be read.
+    pub fn worktree_file_diff(&self, path: &str, side: WorktreeDiff) -> Result<TextDiff> {
+        diff::worktree_diff(&self.inner, path, side)
     }
 }
 

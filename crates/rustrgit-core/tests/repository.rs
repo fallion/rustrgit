@@ -1,7 +1,10 @@
 //! Public-API tests against real repositories created with libgit2.
 
 use git2::RepositoryInitOptions;
-use rustrgit_core::{BranchKind, ChangeKind, HeadKind, Repo, RepoOperation};
+use rustrgit_core::{
+    matching_commits, BranchKind, ChangeKind, DiffLineKind, HeadKind, Repo, RepoOperation,
+    WorktreeDiff,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -451,4 +454,94 @@ fn bare_repository_has_no_worktree() {
     assert!(snapshot.workdir.is_none());
     assert!(snapshot.history.commits.is_empty());
     assert!(snapshot.status.is_clean());
+}
+
+#[test]
+fn commit_diff_marks_added_and_removed_lines() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    let root = builder.commit(&[], "init\n", &[("a.txt", b"alpha\nbeta\n")], &[]);
+    let child = builder.commit(&[root], "edit a\n", &[("a.txt", b"alpha\ngamma\n")], &[]);
+    let _ = builder;
+    drop(git);
+
+    let diff = fixture
+        .open()
+        .file_diff(&child.to_string(), "a.txt")
+        .expect("diff");
+    assert!(!diff.binary);
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Removed && line.text == "beta"));
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Added && line.text == "gamma"));
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Hunk));
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Context && line.text == "alpha"));
+}
+
+#[test]
+fn worktree_diff_covers_staged_unstaged_and_untracked() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    builder.commit(&[], "init\n", &[("README", b"hello\n")], &[]);
+    checkout(&git);
+    fs::write(fixture.path().join("README"), "hello\nstaged\n").expect("write");
+    let mut index = git.index().expect("index");
+    index.add_path(Path::new("README")).expect("add");
+    index.write().expect("write index");
+    fs::write(fixture.path().join("README"), "hello\nstaged\nwork\n").expect("write");
+    fs::write(fixture.path().join("notes.txt"), "brand new\n").expect("untracked");
+    drop(index);
+    let _ = builder;
+    drop(git);
+
+    let repo = fixture.open();
+    let staged = repo
+        .worktree_file_diff("README", WorktreeDiff::Staged)
+        .expect("staged");
+    assert!(staged
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Added && line.text == "staged"));
+    let unstaged = repo
+        .worktree_file_diff("README", WorktreeDiff::Unstaged)
+        .expect("unstaged");
+    assert!(unstaged
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Added && line.text == "work"));
+    let untracked = repo
+        .worktree_file_diff("notes.txt", WorktreeDiff::Untracked)
+        .expect("untracked");
+    assert!(untracked
+        .lines
+        .iter()
+        .any(|line| line.kind == DiffLineKind::Added && line.text == "brand new"));
+}
+
+#[test]
+fn history_filter_matches_message_author_and_hash() {
+    let fixture = Fixture::new();
+    let git = fixture.git();
+    let mut builder = Builder::new(&git);
+    builder.commit(&[], "Graph lanes\n", &[("a.txt", b"a\n")], &[]);
+    let _ = builder;
+    drop(git);
+
+    let history = fixture.open().snapshot(10).expect("snapshot").history;
+    assert_eq!(matching_commits(&history, "graph").len(), 1);
+    let id = &history.commits[0].id;
+    assert_eq!(matching_commits(&history, &id[..7]).len(), 1);
+    assert!(matching_commits(&history, "no-such-commit").is_empty());
 }

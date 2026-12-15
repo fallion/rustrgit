@@ -1,6 +1,7 @@
 //! Window panels.
 
 mod detail;
+mod diffview;
 mod history;
 mod sidebar;
 mod status;
@@ -17,6 +18,50 @@ pub(crate) enum WelcomeAction {
     None,
     Pick,
     Open(String),
+}
+
+/// A path the user asked to diff.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FilePick {
+    pub path: String,
+    pub source: DiffSource,
+    /// Commit the path belongs to, when `source` is [`DiffSource::Commit`].
+    pub commit_id: Option<String>,
+}
+
+/// Which comparison produced a diff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DiffSource {
+    Commit,
+    Staged,
+    Unstaged,
+    Untracked,
+}
+
+impl DiffSource {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Commit => "Commit diff",
+            Self::Staged => "Staged diff",
+            Self::Unstaged => "Unstaged diff",
+            Self::Untracked => "Untracked file",
+        }
+    }
+}
+
+impl FilePick {
+    pub(crate) fn title(&self) -> String {
+        format!("{}  {}", self.source.label(), self.path)
+    }
+
+    pub(crate) fn key(&self) -> String {
+        format!(
+            "{}:{}:{}",
+            self.source.label(),
+            self.commit_id.as_deref().unwrap_or(""),
+            self.path
+        )
+    }
 }
 
 /// Welcome screen: picker, a typed path, and repositories opened earlier.

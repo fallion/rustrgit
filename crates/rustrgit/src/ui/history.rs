@@ -19,14 +19,42 @@ pub(crate) fn show(
     history: &History,
     selected: &mut Option<String>,
     scroll_to: &mut Option<String>,
+    query: &str,
+    load_older: &mut bool,
 ) {
     if history.commits.is_empty() {
         empty(ui, "This repository has no commits yet.");
         return;
     }
 
+    let matches = rustrgit_core::matching_commits(history, query);
+    let searching = !query.trim().is_empty();
     let colors = palette(ui);
-    let graph_w = history.max_columns.max(1) as f32 * LANE_W + 18.0;
+    if searching {
+        ui.label(
+            RichText::new(format!(
+                "{} of {} commits match. The graph is hidden until the search is cleared.",
+                matches.len(),
+                history.commits.len()
+            ))
+            .small()
+            .color(colors.muted),
+        );
+        ui.add_space(theme::SPACE_XS);
+    }
+    if matches.is_empty() {
+        empty(ui, "No commits match this search.");
+        if history.truncated {
+            load_older_button(ui, load_older);
+        }
+        return;
+    }
+
+    let graph_w = if searching {
+        8.0
+    } else {
+        history.max_columns.max(1) as f32 * LANE_W + 18.0
+    };
     header(ui, graph_w, &colors);
 
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -34,29 +62,49 @@ pub(crate) fn show(
         .id_salt("history-scroll")
         .auto_shrink([false, false]);
     if let Some(id) = scroll_to.clone() {
-        if let Some(index) = history.commits.iter().position(|commit| commit.id == id) {
+        if let Some(index) = matches
+            .iter()
+            .position(|&slot| history.commits[slot].id == id)
+        {
             area = area.vertical_scroll_offset(index as f32 * ROW_H);
             *scroll_to = None;
         }
     }
-    area.show_rows(ui, ROW_H, history.commits.len(), |ui, range| {
+    let extra = usize::from(history.truncated);
+    area.show_rows(ui, ROW_H, matches.len() + extra, |ui, range| {
         for index in range {
-            let commit = &history.commits[index];
+            if index >= matches.len() {
+                load_row(ui, load_older);
+                continue;
+            }
+            let commit = &history.commits[matches[index]];
             let is_selected = selected.as_deref() == Some(commit.id.as_str());
-            row(ui, commit, graph_w, is_selected, selected);
+            row(ui, commit, graph_w, searching, is_selected, selected);
         }
     });
+}
 
-    if history.truncated {
-        ui.add_space(theme::SPACE_SM);
-        ui.label(
-            RichText::new(format!(
-                "Showing the latest {} commits. Raise the limit in the toolbar to load more.",
-                history.commits.len()
-            ))
-            .small()
-            .color(colors.muted),
-        );
+fn load_older_button(ui: &mut Ui, load_older: &mut bool) {
+    ui.add_space(theme::SPACE_SM);
+    if ui
+        .button("Load older commits")
+        .on_hover_text("Read the next 1,000 commits. Search only sees commits already loaded.")
+        .clicked()
+    {
+        *load_older = true;
+    }
+}
+
+fn load_row(ui: &mut Ui, load_older: &mut bool) {
+    let available = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(available, ROW_H), Sense::hover());
+    let button = Rect::from_center_size(rect.center(), Vec2::new(200.0, 24.0));
+    if ui
+        .put(button, egui::Button::new("Load older commits"))
+        .on_hover_text("Read the next 1,000 commits. Search only sees commits already loaded.")
+        .clicked()
+    {
+        *load_older = true;
     }
 }
 
@@ -98,6 +146,7 @@ fn row(
     ui: &mut Ui,
     commit: &CommitSummary,
     graph_w: f32,
+    hide_graph: bool,
     is_selected: bool,
     selected: &mut Option<String>,
 ) {
@@ -116,8 +165,10 @@ fn row(
             .rect_filled(rect, egui::CornerRadius::same(4), bg);
     }
 
-    let graph_rect = Rect::from_min_size(rect.min, Vec2::new(graph_w, rect.height()));
-    paint_graph(ui.painter(), graph_rect, &commit.graph);
+    if !hide_graph {
+        let graph_rect = Rect::from_min_size(rect.min, Vec2::new(graph_w, rect.height()));
+        paint_graph(ui.painter(), graph_rect, &commit.graph);
+    }
 
     let (author_rect, date_rect) = side_columns(rect);
     let text_rect = Rect::from_min_max(
@@ -159,7 +210,7 @@ fn row(
         },
     );
 
-    paint_author(ui, author_rect, &commit.author_name);
+    paint_author(ui, author_rect, &commit.author_name, &commit.author_email);
     let when = format_relative(commit.author_time, commit.author_offset_minutes);
     let absolute = format_git_time(commit.author_time, commit.author_offset_minutes);
     ui.put(
@@ -175,13 +226,16 @@ fn row(
     )
     .on_hover_text(absolute);
 
-    if response.clicked() {
+    if response
+        .on_hover_text(format!("{}\n{}", commit.summary, commit.id))
+        .clicked()
+    {
         *selected = Some(commit.id.clone());
         ui.ctx().request_repaint();
     }
 }
 
-fn paint_author(ui: &mut Ui, rect: Rect, name: &str) {
+fn paint_author(ui: &mut Ui, rect: Rect, name: &str, email: &str) {
     let colors = palette(ui);
     let center = egui::pos2(rect.left() + 12.0, rect.center().y);
     let color = author_color(name);
@@ -199,7 +253,8 @@ fn paint_author(ui: &mut Ui, rect: Rect, name: &str) {
         egui::Label::new(RichText::new(name).size(13.0).color(colors.text))
             .truncate()
             .sense(Sense::hover()),
-    );
+    )
+    .on_hover_text(format!("{name} <{email}>"));
 }
 
 fn initials(name: &str) -> String {
